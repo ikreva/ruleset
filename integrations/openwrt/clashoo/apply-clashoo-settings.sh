@@ -77,7 +77,7 @@ uci_set sniffer_streaming '0'
 uci_set dns_respect_rules '0'
 uci_set block_quic '0'
 
-# 2. 对齐路由器模板的 IPv6 策略（模板为 ipv6: false）
+# 2. 对齐路由器模板的 IPv6 策略（模板为 dns.ipv6: false；Clashoo 通过 enable_ipv6 覆盖顶层 ipv6）
 uci_set enable_ipv6 '0'
 uci_set ipv6_proxy '0'
 
@@ -85,7 +85,7 @@ uci_set ipv6_proxy '0'
 uci_set tcp_mode 'tun'
 uci_set udp_mode 'tun'
 uci_set tun_mode '1'
-uci_set stack 'mixed'
+uci_set stack 'mips'
 
 # 4. 确保不是仅内核模式
 uci_set core_only '0'

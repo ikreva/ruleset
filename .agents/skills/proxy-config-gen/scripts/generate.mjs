@@ -1282,7 +1282,6 @@ external-ui-url: "${zashboardUrl}"
 
 geox-url:
   mmdb: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"
-  asn: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb"
 geo-auto-update: true
 geo-update-interval: 24
 
@@ -1293,7 +1292,7 @@ ntp:
 
 tun:
   enable: ${tunEnable}
-  stack: mixed
+  stack: mips
   dns-hijack: ["any:53", "tcp://any:53"]
   auto-route: true
   auto-detect-interface: true
@@ -1396,7 +1395,6 @@ ${localDomainsRule}${directIpsRules}${beforeQuicRules}  - AND,((RULE-SET,cn!_dom
 ${afterPrivateDomainRules}${adRuleLine}  - RULE-SET,anthropic_domain,Claude
   - IP-CIDR,160.79.104.0/21,Claude,no-resolve
   - IP-CIDR6,2607:6bc0::/32,Claude,no-resolve
-  - IP-ASN,399358,Claude,no-resolve
   - RULE-SET,openai_domain,ChatGPT
   - RULE-SET,gemini_domain,Gemini
   - RULE-SET,xai_domain,Grok
