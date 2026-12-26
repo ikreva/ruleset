@@ -1,0 +1,23 @@
+{
+  "name": "ruleset",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted proxy rulesets (HaGeZi+AWAvenue adblock, fakeipfilter), templates, and zero-dependency Node.js generator/validator.",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "adblock:fetch": "node adblock/scripts/fetch.mjs",
+    "adblock:build": "node adblock/scripts/build.mjs",
+    "adblock:assert": "node adblock/scripts/assert.mjs",
+    "adblock:all": "npm run adblock:fetch && npm run adblock:build && npm run adblock:assert",
+    "fakeipfilter:fetch": "node fakeipfilter/scripts/fetch.mjs",
+    "fakeipfilter:build": "node fakeipfilter/scripts/build.mjs",
+    "fakeipfilter:assert": "node fakeipfilter/scripts/assert.mjs",
+    "fakeipfilter:all": "npm run fakeipfilter:fetch && npm run fakeipfilter:build && npm run fakeipfilter:assert",
+    "templates:gen": "node .agents/skills/proxy-config-gen/scripts/generate.mjs --core mihomo --platform s-ui --local-domains example.com --out templates/mihomo/2s-ui-clash.yaml && node .agents/skills/proxy-config-gen/scripts/generate.mjs --core sing-box --platform 2s-ui --local-domains example.com --out templates/sing-box/2s-ui-singbox.json",
+    "templates:gen:private": "node .agents/skills/proxy-config-gen/scripts/generate.mjs --core mihomo --platform s-ui --profile local/my-profile.json --out local/out/2s-ui-clash.yaml && node .agents/skills/proxy-config-gen/scripts/generate.mjs --core sing-box --platform 2s-ui --profile local/my-profile.json --out local/out/2s-ui-singbox.json",
+    "templates:validate": "node .agents/skills/proxy-config-gen/scripts/validate.mjs templates/mihomo/2s-ui-clash.yaml templates/sing-box/2s-ui-singbox.json",
+    "verify": "node scripts/verify-all.mjs"
+  }
+}

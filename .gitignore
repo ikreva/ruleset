@@ -1,0 +1,7 @@
+local/
+.DS_Store
+*.tmp
+node_modules/
+__pycache__/
+sb.tgz
+sing-box-*/

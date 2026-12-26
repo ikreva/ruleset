@@ -1,0 +1,96 @@
+name: fakeipfilter
+
+on:
+  schedule:
+    - cron: "0 21 * * *"        # 每日 UTC 21:00 = 北京时间 05:00
+  workflow_dispatch: {}
+
+concurrency:
+  group: release-fakeipfilter
+  cancel-in-progress: false
+
+permissions:
+  contents: write               # 允许 GITHUB_TOKEN 发布/更新 GitHub Release (tag: fakeipfilter)
+
+defaults:
+  run:
+    working-directory: fakeipfilter
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: fakeipfilter
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js, sing-box and mihomo
+        uses: ./.github/actions/setup-cores
+        with:
+          gh-token: ${{ github.token }}
+
+      # 恢复上游缓存（供上游短暂不可用时 best-effort 兜底与 failSince 连续失败计时）
+      - name: Restore upstream cache
+        uses: actions/cache/restore@v4
+        with:
+          path: fakeipfilter/upstream
+          key: fakeipfilter-upstream-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fakeipfilter-upstream-
+
+      - name: Fetch upstream category lists (meta-rules-dat)
+        run: node scripts/fetch.mjs
+
+      - name: Save upstream cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: fakeipfilter/upstream
+          key: fakeipfilter-upstream-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Build dist (json / srs / mrs / regex.list / list)
+        run: node scripts/build.mjs
+
+      # 任一步失败即终止 → Release 步骤不执行 → 失败不发布
+      - name: Validate (assertions across json / srs / list / 5B mrs+regex)
+        run: node scripts/assert.mjs
+
+      - name: Publish to GitHub Release (rolling tag "fakeipfilter")
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum fakeipfilter-*.srs fakeipfilter-*.mrs fakeipfilter-*-regex.list fakeipfilter-*.list fakeipfilter-*.json | sort) > dist/sha256sums.txt
+
+          PREV_SUMS="$(mktemp)"
+          trap 'rm -f "$PREV_SUMS"' EXIT
+          RELEASE_EXISTS=0
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            RELEASE_EXISTS=1
+            gh release download "${RELEASE_TAG}" -p "sha256sums.txt" -O "${PREV_SUMS}" --clobber 2>/dev/null || true
+          fi
+
+          if [ "${RELEASE_EXISTS}" -eq 1 ] && [ "${{ github.event_name }}" != "workflow_dispatch" ] && cmp -s dist/sha256sums.txt "${PREV_SUMS}"; then
+            echo "产物校验和无变化，跳过 Release 上传"
+            exit 0
+          fi
+
+          BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M UTC')"
+          NOTES="$(cat <<EOF
+          Rolling Fake-IP exclusion rulesets (\`fakeipfilter-cn\` / \`fakeipfilter-noncn\`), updated automatically after full JSON/SRS/list/5B MRS assertions pass.
+
+          - Last published: \`${BUILD_TIME}\`
+          - Direct URL pattern: \`https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/<filename>\`
+          - sing-box: \`fakeipfilter-cn.srs\`, \`fakeipfilter-noncn.srs\`
+          - mihomo 5B: \`fakeipfilter-cn.mrs\` + \`fakeipfilter-cn-regex.list\`, \`fakeipfilter-noncn.mrs\` + \`fakeipfilter-noncn-regex.list\`
+          EOF
+          )"
+
+          if [ "${RELEASE_EXISTS}" -eq 0 ]; then
+            gh release create "${RELEASE_TAG}" dist/* \
+              --target main \
+              --title "Fake-IP Filter Rulesets (cn / noncn)" \
+              --notes "${NOTES}" \
+              --latest=false
+          else
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
+            gh release edit "${RELEASE_TAG}" --notes "${NOTES}"
+          fi

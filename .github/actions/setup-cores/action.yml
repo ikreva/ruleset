@@ -1,0 +1,52 @@
+name: Setup Node.js and Proxy Cores
+description: Install pinned Node.js 24 LTS, sing-box, and mihomo binaries for reproducible ruleset builds and config checks.
+
+inputs:
+  gh-token:
+    description: GitHub token for gh release download
+    required: true
+  node-version:
+    description: Node.js version
+    required: false
+    default: "24"
+  singbox-version:
+    description: Pinned sing-box version (without leading v)
+    required: false
+    default: "1.14.11"
+  mihomo-version:
+    description: Pinned mihomo version (with leading v)
+    required: false
+    default: "v1.19.36"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install sing-box and mihomo
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh-token }}
+        SINGBOX_VERSION: ${{ inputs.singbox-version }}
+        MIHOMO_VERSION: ${{ inputs.mihomo-version }}
+      run: |
+        set -euo pipefail
+        TMP_DIR="$(mktemp -d)"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+
+        gh release download "v${SINGBOX_VERSION}" --repo SagerNet/sing-box \
+          --pattern "sing-box-${SINGBOX_VERSION}-linux-amd64.tar.gz" --output "${TMP_DIR}/sb.tgz"
+        tar xzf "${TMP_DIR}/sb.tgz" -C "${TMP_DIR}"
+        sudo install -m 0755 "${TMP_DIR}/sing-box-${SINGBOX_VERSION}-linux-amd64/sing-box" /usr/local/bin/sing-box
+
+        gh release download "${MIHOMO_VERSION}" --repo MetaCubeX/mihomo \
+          --pattern "mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz" --output "${TMP_DIR}/mh.gz"
+        gunzip -c "${TMP_DIR}/mh.gz" > "${TMP_DIR}/mihomo"
+        sudo install -m 0755 "${TMP_DIR}/mihomo" /usr/local/bin/mihomo
+
+        node -v
+        sing-box version
+        mihomo -v

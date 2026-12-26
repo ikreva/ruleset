@@ -1,0 +1,72 @@
+# 两用域 / 基础设施域：绝不进入广告名单（build 期双向剔除：含其子域与父域）
+# 边界：仅收全球/系统级基础设施与两用域（连网检测、NTP、公共 DoH 防自杀），
+#       不削弱 HaGeZi 对普通广告/运营商一键登录 SDK 等条目的判定（个人按需在客户端 allow-list 放行）。
+#
+# ---- 连网检测 / Captive Portal ----
+gstatic.com
+connectivitycheck.android.com
+captive.apple.com
+cp.cloudflare.com
+detectportal.firefox.com
+msftconnecttest.com
+msftncsi.com
+edge-http.microsoft.com
+connect.rom.miui.com
+connectivitycheck.platform.hicloud.com
+connectivitycheck.platform.hihonorcloud.com
+conn1.oppomobile.com
+conn2.oppomobile.com
+connectivity.samsung.com.cn
+wifi.vivo.com.cn
+www.qualcomm.cn
+connectivity-check.ubuntu.com
+ping.archlinux.org
+redirect.archlinux.org
+networkcheck.kde.org
+nmcheck.gnome.org
+#
+# ---- NTP 校时 ----
+time.apple.com
+time.android.com
+time.windows.com
+time.cloudflare.com
+time.google.com
+time.nist.gov
+time.amazonaws.cn
+time.pool.aliyun.com
+ntp.org
+ntp.org.cn
+ntp.ntsc.ac.cn
+ntp.neu.edu.cn
+ntp.sjtu.edu.cn
+ntp.tuna.tsinghua.edu.cn
+time.edu.cn
+ntp.aliyun.com
+ntp1.aliyun.com
+ntp2.aliyun.com
+ntp3.aliyun.com
+ntp4.aliyun.com
+ntp5.aliyun.com
+ntp6.aliyun.com
+ntp7.aliyun.com
+ntp.tencent.com
+ntp1.tencent.com
+ntp2.tencent.com
+ntp3.tencent.com
+ntp4.tencent.com
+ntp5.tencent.com
+time1.cloud.tencent.com
+#
+# ---- 公共加密 DNS（防止阻断代理自用 DoH/DoT 导致自杀）----
+dns.google
+cloudflare-dns.com
+one.one.one.one
+dns.quad9.net
+dns.nextdns.io
+dns.adguard-dns.com
+doh.dns.sb
+doh.pub
+dns.pub
+dot.pub
+dns.alidns.com
+doh.360.cn

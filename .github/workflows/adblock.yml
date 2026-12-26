@@ -1,0 +1,99 @@
+name: adblock
+
+on:
+  schedule:
+    - cron: "0 21 * * *"        # 每日 UTC 21:00 = 北京时间 05:00
+  workflow_dispatch: {}
+
+concurrency:
+  group: release-adblock
+  cancel-in-progress: false
+
+permissions:
+  contents: write               # 允许 GITHUB_TOKEN 发布/更新 GitHub Release (tag: adblock)
+
+defaults:
+  run:
+    working-directory: adblock
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: adblock
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js, sing-box and mihomo
+        uses: ./.github/actions/setup-cores
+        with:
+          gh-token: ${{ github.token }}
+
+      # 恢复上游缓存（供上游短暂不可用时 best-effort 兜底与 failSince 连续失败计时）
+      - name: Restore upstream cache
+        uses: actions/cache/restore@v4
+        with:
+          path: adblock/upstream
+          key: adblock-upstream-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: adblock-upstream-
+
+      # fetch.mjs：下载 HaGeZi 五档 + AWAvenue 国内叠加源（主备双链重试 + 行数下限 + failSince 红灯）
+      - name: Fetch upstream (HaGeZi + AWAvenue)
+        run: node scripts/fetch.mjs
+
+      # 无论 fetch 成功或记录了 failSince，均保存 upstream 缓存供下次运行使用
+      - name: Save upstream cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: adblock/upstream
+          key: adblock-upstream-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # build.mjs：合并 → 双向准入剔除（sources/allow.list）→ 后缀剪枝 → json/list/srs/mrs + allow-list.* + manifest.json
+      - name: Build dist
+        run: node scripts/build.mjs
+
+      # assert.mjs：任一步失败即终止 → Release 步骤不执行 → 失败不发布
+      - name: Validate (SRS decompile + MRS Zstd header + probe assertions)
+        run: node scripts/assert.mjs
+
+      - name: Publish to GitHub Release (rolling tag "adblock")
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum hagezi-*.srs hagezi-*.mrs allow-list.srs allow-list.mrs | sort) > dist/sha256sums.txt
+
+          PREV_SUMS="$(mktemp)"
+          trap 'rm -f "$PREV_SUMS"' EXIT
+          RELEASE_EXISTS=0
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            RELEASE_EXISTS=1
+            gh release download "${RELEASE_TAG}" -p "sha256sums.txt" -O "${PREV_SUMS}" --clobber 2>/dev/null || true
+          fi
+
+          if [ "${RELEASE_EXISTS}" -eq 1 ] && [ "${{ github.event_name }}" != "workflow_dispatch" ] && cmp -s dist/sha256sums.txt "${PREV_SUMS}"; then
+            echo "产物校验和无变化，跳过 Release 上传"
+            exit 0
+          fi
+
+          BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M UTC')"
+          NOTES="$(cat <<EOF
+          Rolling adblock rulesets (**HaGeZi Multi 5 tiers + AWAvenue-Ads-Rule domestic overlay + allow-list**), updated automatically after full SRS/MRS assertions pass.
+
+          - Last published: \`${BUILD_TIME}\`
+          - Direct URL pattern: \`https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/<filename>\`
+          - Recommended default: \`hagezi-pro.srs\` (sing-box) / \`hagezi-pro.mrs\` (mihomo)
+          - Low-RAM / iOS: \`hagezi-light.srs\` / \`hagezi-light.mrs\`
+          EOF
+          )"
+
+          if [ "${RELEASE_EXISTS}" -eq 0 ]; then
+            gh release create "${RELEASE_TAG}" dist/* \
+              --target main \
+              --title "Adblock Rulesets (HaGeZi + AWAvenue)" \
+              --notes "${NOTES}" \
+              --latest=false
+          else
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
+            gh release edit "${RELEASE_TAG}" --notes "${NOTES}"
+          fi

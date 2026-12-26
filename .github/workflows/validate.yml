@@ -1,0 +1,73 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify-templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js, sing-box and mihomo
+        uses: ./.github/actions/setup-cores
+        with:
+          gh-token: ${{ github.token }}
+
+      - name: Verify templates, zero-drift, full platform matrix, and real sing-box/mihomo checks
+        run: node scripts/verify-all.mjs
+
+  verify-adblock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js, sing-box and mihomo
+        uses: ./.github/actions/setup-cores
+        with:
+          gh-token: ${{ github.token }}
+
+      - name: Restore adblock upstream cache
+        uses: actions/cache/restore@v4
+        with:
+          path: adblock/upstream
+          key: adblock-upstream-validate-${{ github.run_id }}
+          restore-keys: adblock-upstream-
+
+      - name: Fetch, build, and assert adblock
+        working-directory: adblock
+        run: |
+          node scripts/fetch.mjs
+          node scripts/build.mjs
+          node scripts/assert.mjs
+
+  verify-fakeipfilter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js, sing-box and mihomo
+        uses: ./.github/actions/setup-cores
+        with:
+          gh-token: ${{ github.token }}
+
+      - name: Restore fakeipfilter upstream cache
+        uses: actions/cache/restore@v4
+        with:
+          path: fakeipfilter/upstream
+          key: fakeipfilter-upstream-validate-${{ github.run_id }}
+          restore-keys: fakeipfilter-upstream-
+
+      - name: Fetch, build, and assert fakeipfilter
+        working-directory: fakeipfilter
+        run: |
+          node scripts/fetch.mjs
+          node scripts/build.mjs
+          node scripts/assert.mjs
