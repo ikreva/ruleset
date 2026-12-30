@@ -4,8 +4,8 @@
 
 | 内核 | 面板 / 客户端 | 文件 | 说明 |
 | --- | --- | --- | --- |
-| Mihomo | 2s-ui（兼容 S-UI） | `mihomo/2s-ui-clash.yaml` | 2s-ui Clash 订阅模板（`subClashExt`，由面板自动注入 `proxies`）；桌面端通用，Clashoo 路由器同样使用本文件并配合 UCI 脚本覆盖路由字段；`广告拦截` 默认 `PASS` 且含全节点/策略组（按需切 `REJECT`）；`nameserver-policy` 已按 2s-ui YAML 键字母序安全合并 |
-| sing-box 1.14+ | 2s-ui | `sing-box/2s-ui-singbox.json` | 2s-ui JSON 订阅模板（`outbound_groups` + built-in `proxy`/`auto`/`direct`/`block`/`all`，紧凑 JSON 格式）；`🛡️ 广告拦截` 默认 `🚫 禁止连接` 且含全出站（防 DNS 泄露）；移除 2s-ui 会丢弃的顶层 `services`，使用 `experimental.clash_api`（`Yacd-meta`） |
+| Mihomo | 2s-ui（兼容 S-UI） | `mihomo/2s-ui-clash.yaml` | 2s-ui Clash 订阅模板（`subClashExt`，由面板自动注入 `proxies`）；桌面端通用，Clashoo 路由器同样使用本文件并配合 UCI 脚本覆盖路由字段；`广告拦截` 默认 `PASS` 且含全节点/策略组（按需切 `REJECT`）；`nameserver-policy` 按声明顺序保留 YAML 键顺序，`local_domains` 独立成键并排在 `fakeipfilter_noncn` 之前 |
+| sing-box 1.14+ | 2s-ui | `sing-box/2s-ui-singbox.json` | 2s-ui JSON 订阅模板（`outbound_groups` 原生 `direct`/`block` 叶子出站、`all` 展开，不依赖内置 `proxy`/`auto`，兼容 `subJsonNoDefGrp` 不添加默认分组；紧凑 JSON 格式）；`🛡️ 广告拦截` 默认 `🚫 禁止连接` 且含全出站（防 DNS 泄露）；顶层 `services` API（官方面板 `sing-box-dashboard`，9090）+ `experimental.clash_api`（`Yacd-meta`，9095）、`ntp` 与 `certificate`（`chrome`），使用 `experimental.cache_file` 缓存 Fake-IP/DNS |
 
 ## 约定
 

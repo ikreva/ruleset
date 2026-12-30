@@ -49,6 +49,9 @@ function hasBinary(bin, versionArgs) {
 /**
  * Simulates 2s-ui `sub/jsonService.go` turning a `subJsonExt` template into a real sing-box config
  * so `sing-box check` can validate the exact runtime output schema!
+ * Mirrors 2s-ui with subJsonNoDefGrp enabled (the recommended setting): only the built-in `direct`
+ * outbound is injected; `outbound_groups` native `direct`/`block` entries pass through as written;
+ * top-level `services` / `ntp` / `certificate` are forwarded.
  */
 function assemble2SUISingBox(templateJson) {
   const tpl = JSON.parse(templateJson);
@@ -64,14 +67,12 @@ function assemble2SUISingBox(templateJson) {
     },
   ];
   const nodeTags = dummyNodes.map((n) => n.tag);
-  const outbounds = [
-    { tag: "proxy", type: "selector", outbounds: ["auto", "direct", ...nodeTags] },
-    { tag: "auto", type: "urltest", outbounds: [...nodeTags], url: "http://www.gstatic.com/generate_204", interval: "10m", tolerance: 50 },
-    { tag: "direct", type: "direct" },
-    { tag: "block", type: "block" },
-    ...dummyNodes,
-  ];
+  const outbounds = [{ tag: "direct", type: "direct" }, ...dummyNodes];
   for (const g of tpl.outbound_groups || []) {
+    if (g.type === "direct" || g.type === "block") {
+      outbounds.push({ ...g });
+      continue;
+    }
     const expanded = [];
     for (const m of g.outbounds || []) {
       if (m.toLowerCase() === "all") expanded.push(...nodeTags);
@@ -81,7 +82,7 @@ function assemble2SUISingBox(templateJson) {
   }
   const route = {
     auto_detect_interface: true,
-    final: tpl.final || "proxy",
+    final: tpl.final || "direct",
     rules: tpl.rules || [],
     rule_set: tpl.rule_set || [],
     default_domain_resolver: tpl.default_domain_resolver,
@@ -94,6 +95,9 @@ function assemble2SUISingBox(templateJson) {
     outbounds,
     route,
     ...(tpl.http_clients ? { http_clients: tpl.http_clients } : {}),
+    ...(tpl.services ? { services: tpl.services } : {}),
+    ...(tpl.ntp ? { ntp: tpl.ntp } : {}),
+    ...(tpl.certificate ? { certificate: tpl.certificate } : {}),
     ...(tpl.experimental ? { experimental: tpl.experimental } : {}),
   };
   return JSON.stringify(cfg, null, 2);

@@ -80,7 +80,6 @@ Options:
   --secret <string>                   API secret (default: passwd for sing-box, "" for mihomo)
   --block-stun                        sing-box only: also reject overseas STUN alongside QUIC & port 853
                                       (default allows STUN so fakeipfilter-noncn STUN domains work out of the box)
-  --allow-stun                        sing-box only: backward-compatible no-op alias (STUN is allowed by default)
   --linux-exclude-cn                  Mihomo linux only: add route-exclude-address-set [cn_ip, private_ip]
                                       and move adblock to DNS rcode://name_error (single-layer mutual exclusion)
   --out <path>                        Output file path (prints to stdout if omitted)
@@ -128,10 +127,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "-h" || a === "--help") usage(0);
-    else if (a === "--allow-stun") {
-      opts.blockStun = false;
-      cliSet.add("blockStun");
-    } else if (a === "--block-stun") {
+    else if (a === "--block-stun") {
       opts.blockStun = true;
       cliSet.add("blockStun");
     } else if (a === "--linux-exclude-cn") opts.linuxExcludeCn = true;
@@ -632,7 +628,7 @@ function generateSingBox(opts) {
       { tag: "dns-in", type: "direct", listen: "::", listen_port: 1053 },
       { tag: "http-in", type: "http", listen: "::", listen_port: 8080 },
       { tag: "socks-in", type: "socks", listen: "::", listen_port: 1080 },
-      { tag: "redirect-in", type: "redirect", listen: "::", listen_port: 7890 },
+      { tag: "redirect-in", type: "redirect", listen: "::", listen_port: 17890 },
       { tag: "tproxy-in", type: "tproxy", listen: "::", listen_port: 7891 },
       {
         tag: "tun-in",
@@ -646,7 +642,7 @@ function generateSingBox(opts) {
   } else if (isLinux) {
     inbounds = [
       { tag: "tun-in", type: "tun", address: tunAddress, auto_route: true, auto_redirect: true },
-      { tag: "mixed-in", type: "mixed", listen: "0.0.0.0", listen_port: 7890 },
+      { tag: "mixed-in", type: "mixed", listen: "0.0.0.0", listen_port: 17890 },
     ];
   } else {
     const mixedListen = isWindows ? "0.0.0.0" : "127.0.0.1";
@@ -658,10 +654,10 @@ function generateSingBox(opts) {
         auto_route: true,
         ...(isIphone ? {} : { strict_route: true }),
         platform: {
-          http_proxy: { enabled: true, server: "127.0.0.1", server_port: 7890 },
+          http_proxy: { enabled: true, server: "127.0.0.1", server_port: 17890 },
         },
       },
-      { tag: "mixed-in", type: "mixed", listen: mixedListen, listen_port: 7890 },
+      { tag: "mixed-in", type: "mixed", listen: mixedListen, listen_port: 17890 },
     ];
   }
 
@@ -837,8 +833,8 @@ function generateSingBox2SUI(opts) {
       interval: "5m",
       tolerance: 50,
     },
-    { tag: "🎯 直接连接", type: "selector", outbounds: ["direct"] },
-    { tag: "🚫 禁止连接", type: "selector", outbounds: ["block"] },
+    { tag: "🎯 直接连接", type: "direct", domain_resolver: "ali" },
+    { tag: "🚫 禁止连接", type: "block" },
   ];
   if (adTag) {
     outboundGroups.push({
@@ -1016,8 +1012,28 @@ function generateSingBox2SUI(opts) {
     outbound_groups: outboundGroups,
     inbounds: [
       { tag: "tun-in", type: "tun", address: tunAddress, auto_route: true, strict_route: true },
-      { tag: "mixed-in", type: "mixed", listen: "127.0.0.1", listen_port: 7890 },
+      { tag: "mixed-in", type: "mixed", listen: "127.0.0.1", listen_port: 17890 },
     ],
+    services: [
+      {
+        type: "api",
+        tag: "api-in",
+        listen: "127.0.0.1",
+        listen_port: 9090,
+        secret: apiSecret,
+        dashboard: {
+          enabled: true,
+          path: "dashboard",
+          download_url: ghUrl(
+            ghProxy,
+            "https://github.com/SagerNet/sing-box-dashboard/archive/refs/heads/gh-pages.zip"
+          ),
+          http_client: "默认代理下载",
+        },
+      },
+    ],
+    ntp: { enabled: true, server: "time.apple.com" },
+    certificate: { store: "chrome" },
     rules: routeRules,
     rule_set: ruleSets,
     final: "🐟 漏网之鱼",
@@ -1199,11 +1215,13 @@ function generateMihomo(opts) {
   const localDomainsProvider = localDomainList.length
     ? `  local_domains:\n    type: inline\n    behavior: domain\n    payload:\n${localDomainList.map((d) => `      - "+.${d}"`).join("\n")}\n`
     : "";
-  // Merge local_domains into the cn_domain combined key (starting with 'c' < 'f') so 2s-ui's YAML
-  // map-key alphabetical sorting never reorders local_domains after fakeipfilter_noncn.
-  const cnPolicyRuleSets = localDomainList.length
-    ? "cn_domain,local_domains,private_domain,fakeipfilter_cn,fakeipfilter_cn_regex,steamcn_domain,microsoftcn_domain,applecn_domain"
-    : "cn_domain,private_domain,fakeipfilter_cn,fakeipfilter_cn_regex,steamcn_domain,microsoftcn_domain,applecn_domain";
+  // 2s-ui preserves YAML map key order when re-marshalling subClashExt, so local_domains can be
+  // its own nameserver-policy key placed before fakeipfilter_noncn.
+  const cnPolicyRuleSets =
+    "cn_domain,private_domain,fakeipfilter_cn,fakeipfilter_cn_regex,steamcn_domain,microsoftcn_domain,applecn_domain";
+  const localDomainsPolicy = localDomainList.length
+    ? `\n    "rule-set:local_domains":\n      - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"\n      - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"`
+    : "";
   const localDomainsFakeIp = localDomainList.length ? "    - rule-set:local_domains\n" : "";
   const localDomainsSkip = localDomainList.length ? "\n    - rule-set:local_domains" : "";
   const localDomainsRule = localDomainList.length ? "  - RULE-SET,local_domains,DIRECT\n" : "";
@@ -1259,7 +1277,7 @@ function generateMihomo(opts) {
 
   return `${headerLines.join("\n")}
 
-mixed-port: 7890
+mixed-port: 17890
 allow-lan: ${allowLan}
 bind-address: "*"
 mode: rule
@@ -1342,7 +1360,7 @@ ${adComment}
     "_dns.resolver.arpa": "rcode://name_error"
     "+.cn":
       - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"
-      - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"
+      - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"${localDomainsPolicy}
     "rule-set:${cnPolicyRuleSets}":
       - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"
       - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"

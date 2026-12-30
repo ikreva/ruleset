@@ -10,7 +10,7 @@ function is2SUI(cfg) {
 }
 
 function isAdblockTag(tag) {
-  return typeof tag === "string" && (/^hagezi[-_]/.test(tag) || tag === "adblock");
+  return typeof tag === "string" && /^hagezi[-_]/.test(tag);
 }
 
 function ruleSetHasAdblock(ruleSet) {
@@ -129,7 +129,7 @@ function commonSingBoxChecks(cfg, errors, opts = {}) {
 
   const idxCnFilter = (dnsRules || []).findIndex((r) => JSON.stringify(r.rule_set || "").includes("fakeipfilter-cn"));
   const idxNotCnFilter = (dnsRules || []).findIndex(
-    (r) => (r.rule_set === "fakeipfilter-noncn" || r.rule_set === "fakeipfilter-!cn") && r.server === "google"
+    (r) => r.rule_set === "fakeipfilter-noncn" && r.server === "google"
   );
   const idxAd = (dnsRules || []).findIndex((r) => ruleSetHasAdblock(r.rule_set));
   const idxGeoCn = (dnsRules || []).findIndex((r) => JSON.stringify(r.rule_set || "").includes("geosite-cn"));
@@ -258,27 +258,99 @@ function validateSingBox2SUI(cfg, raw) {
       "2s-ui template formatting must keep array-item objects on one line (compact user format; do not fully expand JSON)"
     );
   }
+
+  const dnsServers = cfg.dns?.servers || [];
+  const httpClients = cfg.http_clients || [];
+  const inbounds = cfg.inbounds || [];
+  const ruleSets = cfg.rule_set || [];
+  const dnsTags = new Set(dnsServers.map((s) => s.tag));
+  const httpTags = new Set(httpClients.map((h) => h.tag));
+  const inboundTags = new Set(inbounds.map((i) => i.tag));
+  const rsTags = new Set();
+  for (const rs of ruleSets) {
+    for (const t of Array.isArray(rs.tag) ? rs.tag : [rs.tag]) rsTags.add(t);
+  }
+
+  // Top-level sing-box 1.14 blocks forwarded by 2s-ui: services / ntp / certificate.
+  const services = Array.isArray(cfg.services) ? cfg.services : [];
+  const apiSvc = services.find((s) => s && s.type === "api");
+  if (!apiSvc) {
+    errors.push("2s-ui template missing top-level services api (official sing-box-dashboard)");
+  } else {
+    if (!apiSvc.listen || !apiSvc.listen_port) {
+      errors.push("2s-ui services api needs listen (host only) + listen_port, not listen: host:port");
+    }
+    if (!apiSvc.dashboard || apiSvc.dashboard.enabled !== true) {
+      errors.push("2s-ui services api missing enabled dashboard (official sing-box-dashboard)");
+    } else {
+      if (apiSvc.dashboard.http_client && !httpTags.has(apiSvc.dashboard.http_client)) {
+        errors.push(`2s-ui services api dashboard references missing http_client "${apiSvc.dashboard.http_client}"`);
+      }
+      if (/zashboard/i.test(apiSvc.dashboard.download_url || "")) {
+        errors.push("2s-ui services api dashboard uses Zashboard (dropped sing-box support); use sing-box-dashboard");
+      }
+      if (!/sing-box-dashboard/i.test(apiSvc.dashboard.download_url || "")) {
+        errors.push("2s-ui services api dashboard must use official SagerNet/sing-box-dashboard");
+      }
+    }
+  }
+  // experimental.clash_api uses Yacd-meta (Clash API dashboard), separate from the services API official dashboard.
   const clashApi = cfg.experimental?.clash_api;
   if (!clashApi || !clashApi.external_controller || !clashApi.external_ui) {
     errors.push(
-      "2s-ui template missing experimental.clash_api dashboard (2s-ui subJsonExt forwards experimental, drops top-level services)"
+      "2s-ui template missing experimental.clash_api (Yacd-meta dashboard on 9095; 2s-ui forwards experimental)"
     );
-  } else if (/zashboard/i.test(clashApi.external_ui_download_url || "")) {
-    errors.push("2s-ui experimental.clash_api.external_ui_download_url uses Zashboard (dropped sing-box support); use Yacd-meta");
+  } else {
+    if (!/yacd-meta/i.test(clashApi.external_ui_download_url || "")) {
+      errors.push(
+        "2s-ui experimental.clash_api.external_ui_download_url must use Yacd-meta (not Zashboard; sing-box dropped Zashboard support)"
+      );
+    }
+    if (!clashApi.external_ui_download_detour) {
+      errors.push('2s-ui experimental.clash_api should set external_ui_download_detour "🚀 默认代理"');
+    }
+    if (apiSvc && apiSvc.dashboard && apiSvc.dashboard.path && apiSvc.dashboard.path === clashApi.external_ui) {
+      errors.push("2s-ui services dashboard.path must differ from experimental.clash_api.external_ui (UI dir collision)");
+    }
+    if (apiSvc && apiSvc.listen_port && String(apiSvc.listen_port) === String(clashApi.external_controller).split(":").pop()) {
+      errors.push("2s-ui services api listen_port must differ from experimental.clash_api port");
+    }
   }
+  if (!cfg.ntp || cfg.ntp.enabled !== true) {
+    errors.push("2s-ui template missing enabled top-level ntp block");
+  }
+  if (!cfg.certificate || !cfg.certificate.store) {
+    errors.push("2s-ui template missing top-level certificate.store (e.g. chrome)");
+  }
+  const cacheFile = cfg.experimental?.cache_file;
+  if (!cacheFile) {
+    errors.push("2s-ui template missing experimental.cache_file");
+  } else if (cacheFile.store_fakeip !== true || cacheFile.store_dns !== true) {
+    errors.push("2s-ui experimental.cache_file should enable both store_fakeip and store_dns");
+  }
+
   const tunIn = (cfg.inbounds || []).find((ib) => ib.type === "tun");
   if (!tunIn || tunIn.strict_route !== true) {
     errors.push("2s-ui template tun-in should set strict_route: true");
   }
   const groups = cfg.outbound_groups || [];
   const groupTags = new Set(groups.map((g) => g.tag));
-  const builtins = new Set(["proxy", "auto", "direct", "block", "all"]);
+  // subJsonNoDefGrp-compatible: only `direct` is always injected; the template must not rely on proxy/auto.
+  const builtinMembers = new Set(["direct", "block"]);
   const reservedForGroup = new Set(["proxy", "auto", "direct", "all"]);
-  const outboundTags = new Set([...groupTags, "proxy", "auto", "direct", "block"]);
+  const outboundTags = new Set([...groupTags, "direct"]);
 
   if (groupTags.size !== groups.length) errors.push("outbound_groups contains duplicate tags");
-  if (!groupTags.has("🎯 直接连接")) errors.push('2s-ui template missing "🎯 直接连接" group');
-  if (!groupTags.has("🚫 禁止连接")) errors.push('2s-ui template missing "🚫 禁止连接" group');
+  const directGroup = groups.find((g) => g.tag === "🎯 直接连接");
+  if (!directGroup) errors.push('2s-ui template missing "🎯 直接连接" group');
+  else if (directGroup.type !== "direct") {
+    errors.push(`2s-ui "🎯 直接连接" must use native type "direct", got "${directGroup.type}"`);
+  }
+  const blockGroup = groups.find((g) => g.tag === "🚫 禁止连接");
+  if (!blockGroup) errors.push('2s-ui template missing "🚫 禁止连接" group');
+  else if (blockGroup.type !== "block") {
+    errors.push(`2s-ui "🚫 禁止连接" must use native type "block", got "${blockGroup.type}"`);
+  }
 
   const adGroup = groups.find((g) => g.tag === "🛡️ 广告拦截");
   if (adGroup) {
@@ -300,6 +372,36 @@ function validateSingBox2SUI(cfg, raw) {
   for (const g of groups) {
     if (!g.tag || typeof g.tag !== "string") errors.push("outbound group missing tag");
     if (reservedForGroup.has(g.tag)) errors.push(`outbound_groups: tag "${g.tag}" is reserved by 2s-ui`);
+    if (g.type === "direct") {
+      for (const bad of ["detour", "override_address", "override_port", "proxy_protocol"]) {
+        if (bad in g) errors.push(`outbound_groups direct "${g.tag}" must not set "${bad}" (rejected by sing-box 1.14)`);
+      }
+      if ("outbounds" in g || "filter" in g) {
+        errors.push(`outbound_groups direct "${g.tag}" must not set outbounds/filter`);
+      }
+      if (g.domain_resolver !== undefined) {
+        const dr = g.domain_resolver;
+        if (typeof dr !== "string" && (typeof dr !== "object" || dr === null || Array.isArray(dr))) {
+          errors.push(`outbound_groups direct "${g.tag}" domain_resolver must be a dns server tag or object`);
+        } else {
+          const server = typeof dr === "string" ? dr : dr.server;
+          if (!server || !dnsTags.has(server)) {
+            errors.push(`outbound_groups direct "${g.tag}" domain_resolver references missing dns server "${server || ""}"`);
+          }
+        }
+      }
+      membersMap.set(g.tag, []);
+      continue;
+    }
+    if (g.type === "block") {
+      if ("outbounds" in g || "filter" in g) {
+        errors.push(`outbound_groups block "${g.tag}" must not set outbounds/filter`);
+      }
+      const extra = Object.keys(g).filter((k) => k !== "type" && k !== "tag");
+      if (extra.length) errors.push(`outbound_groups block "${g.tag}" has unsupported fields: ${extra.join(",")}`);
+      membersMap.set(g.tag, []);
+      continue;
+    }
     if (g.type !== "selector" && g.type !== "urltest") {
       errors.push(`outbound group "${g.tag}" has invalid type "${g.type}"`);
     }
@@ -308,11 +410,13 @@ function validateSingBox2SUI(cfg, raw) {
       errors.push(`outbound group "${g.tag}" needs outbounds, a filter, or both`);
     }
     for (const m of members) {
-      if (!groupTags.has(m) && !builtins.has(m)) {
+      if (m === "proxy" || m === "auto") {
+        errors.push(`outbound group "${g.tag}" references built-in "${m}"; template must work with subJsonNoDefGrp enabled`);
+      } else if (!groupTags.has(m) && !builtinMembers.has(m) && m.toLowerCase() !== "all") {
         errors.push(`outbound group "${g.tag}" references missing member "${m}"`);
       }
     }
-    if (g.default && !members.includes(g.default)) {
+    if (g.default && !members.includes(g.default) && !members.some((m) => m.toLowerCase() === "all") && !g.filter) {
       errors.push(`outbound group "${g.tag}" default "${g.default}" is not a member`);
     }
     membersMap.set(g.tag, members);
@@ -336,16 +440,30 @@ function validateSingBox2SUI(cfg, raw) {
   };
   for (const tag of groupTags) visit(tag);
 
-  const dnsServers = cfg.dns?.servers || [];
-  const httpClients = cfg.http_clients || [];
-  const inbounds = cfg.inbounds || [];
-  const ruleSets = cfg.rule_set || [];
-  const dnsTags = new Set(dnsServers.map((s) => s.tag));
-  const httpTags = new Set(httpClients.map((h) => h.tag));
-  const inboundTags = new Set(inbounds.map((i) => i.tag));
-  const rsTags = new Set();
-  for (const rs of ruleSets) {
-    for (const t of Array.isArray(rs.tag) ? rs.tag : [rs.tag]) rsTags.add(t);
+  const routeRules = cfg.rules || [];
+  const refs = [];
+  for (const g of groups) {
+    for (const m of Array.isArray(g.outbounds) ? g.outbounds : []) refs.push({ where: `group "${g.tag}"`, ref: m });
+  }
+  const collectRuleRefs = (rules, kind) => {
+    for (const r of rules || []) {
+      if (typeof r.outbound === "string") refs.push({ where: kind, ref: r.outbound });
+      if (r.rules) collectRuleRefs(r.rules, kind);
+    }
+  };
+  collectRuleRefs(routeRules, "rules");
+  if (typeof cfg.final === "string") refs.push({ where: "final", ref: cfg.final });
+  for (const { where, ref } of refs) {
+    if (ref === "proxy" || ref === "auto") {
+      errors.push(`${where} references built-in "${ref}"; template must work with subJsonNoDefGrp enabled`);
+      outboundTags.add(ref);
+    }
+    if (ref === "block") outboundTags.add("block");
+  }
+  if (clashApi?.external_ui_download_detour && !outboundTags.has(clashApi.external_ui_download_detour)) {
+    errors.push(
+      `2s-ui experimental.clash_api.external_ui_download_detour references missing outbound "${clashApi.external_ui_download_detour}"`
+    );
   }
 
   if (cfg.default_http_client && !httpTags.has(cfg.default_http_client)) {
@@ -361,7 +479,7 @@ function validateSingBox2SUI(cfg, raw) {
     rsTags,
     ruleSets,
     dnsRules: cfg.dns?.rules || [],
-    routeRules: cfg.rules || [],
+    routeRules,
     is2sui: true,
   });
 
@@ -369,7 +487,7 @@ function validateSingBox2SUI(cfg, raw) {
   const hasDnsAdblock = (cfg.dns?.rules || []).some(
     (r) => ruleSetHasAdblock(r.rule_set) && r.action === "predefined" && r.rcode === "NXDOMAIN"
   );
-  const hasRouteAdblock = (cfg.rules || []).some((r) => ruleSetHasAdblock(r.rule_set));
+  const hasRouteAdblock = routeRules.some((r) => ruleSetHasAdblock(r.rule_set));
   if (hasDnsAdblock && hasRouteAdblock) {
     errors.push("2s-ui adblock mutual-exclusion violation: DNS NXDOMAIN and route selector both active");
   }
@@ -534,7 +652,7 @@ function validateMihomo(filePath, raw) {
     errors.push("rules missing DST-PORT,853,REJECT (DoT bypass / DNS leak risk)");
   }
 
-  const hasDnsAdblock = /"rule-set:(?:hagezi[^"]*|adblock)":\s*\n\s*-\s*"rcode:\/\//.test(raw);
+  const hasDnsAdblock = /"rule-set:hagezi[^"]*":\s*\n\s*-\s*"rcode:\/\//.test(raw);
   for (const l of codeLines) {
     const rsm = l.match(/rule-set:([A-Za-z0-9_!,-]+)/);
     if (rsm) {
@@ -553,7 +671,8 @@ function validateMihomo(filePath, raw) {
     errors.push("Adblock mutual-exclusion violation: both DNS rcode:// and route-layer adblock rule are active");
   }
 
-  // 5B fakeipfilter pairing & order check + 2s-ui alphabetical YAML map-key sort simulation
+  // 5B fakeipfilter pairing & declared nameserver-policy order check
+  // (2s-ui preserves YAML map key order, so declaration order is authoritative)
   const req5b = ["fakeipfilter_cn", "fakeipfilter_cn_regex", "fakeipfilter_noncn", "fakeipfilter_noncn_regex"];
   for (const k of req5b) {
     if (!providers.has(k)) errors.push(`missing 5B fakeipfilter provider "${k}"`);
@@ -602,23 +721,12 @@ function validateMihomo(filePath, raw) {
     errors.push("nameserver-policy must list fakeipfilter_cn(+regex) before fakeipfilter_noncn(+regex)");
   }
 
-  // Simulate 2s-ui Go yaml.v3 map[string]interface{} lexicographical key sort
-  const sortedPolicyKeys = [...policyKeys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const idxSortedCn = sortedPolicyKeys.findIndex((k) => hasPolicyRuleSet(k, "fakeipfilter_cn"));
-  const idxSortedNotCn = sortedPolicyKeys.findIndex((k) => hasPolicyRuleSet(k, "fakeipfilter_noncn"));
-  if (idxSortedCn !== -1 && idxSortedNotCn !== -1 && idxSortedCn >= idxSortedNotCn) {
-    errors.push(
-      `nameserver-policy fails 2s-ui alphabetical key-sort invariant: "${sortedPolicyKeys[idxSortedCn]}" sorts after "${sortedPolicyKeys[idxSortedNotCn]}"`
-    );
-  }
   if (providers.has("local_domains")) {
-    const idxSortedLocal = sortedPolicyKeys.findIndex((k) => hasPolicyRuleSet(k, "local_domains"));
-    if (idxSortedLocal === -1) {
+    const idxPolicyLocal = policyKeys.findIndex((k) => hasPolicyRuleSet(k, "local_domains"));
+    if (idxPolicyLocal === -1) {
       errors.push("nameserver-policy missing local_domains despite local_domains provider being defined");
-    } else if (idxSortedNotCn !== -1 && idxSortedLocal >= idxSortedNotCn) {
-      errors.push(
-        `nameserver-policy fails 2s-ui alphabetical key-sort invariant: "${sortedPolicyKeys[idxSortedLocal]}" sorts after "${sortedPolicyKeys[idxSortedNotCn]}" (merge local_domains into "rule-set:cn_domain,...")`
-      );
+    } else if (idxPolicyNotCn !== -1 && idxPolicyLocal >= idxPolicyNotCn) {
+      errors.push("nameserver-policy must list local_domains before fakeipfilter_noncn");
     }
   }
 

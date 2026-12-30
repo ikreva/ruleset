@@ -32,8 +32,8 @@
   "outbound_groups": [
     { "tag": "🚀 默认代理", "type": "selector", "outbounds": [ "⚡ 自动选择", "all" ] },
     { "tag": "⚡ 自动选择", "type": "urltest", "outbounds": [ "all" ], "url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 50 },
-    { "tag": "🎯 直接连接", "type": "selector", "outbounds": [ "direct" ] },
-    { "tag": "🚫 禁止连接", "type": "selector", "outbounds": [ "block" ] },
+    { "tag": "🎯 直接连接", "type": "direct", "domain_resolver": "ali" },
+    { "tag": "🚫 禁止连接", "type": "block" },
     { "tag": "🛡️ 广告拦截", "type": "selector", "outbounds": [ "🚫 禁止连接", "🚀 默认代理", "⚡ 自动选择", "🎯 直接连接", "all" ], "default": "🚫 禁止连接" },
     { "tag": "🤖 AI", "type": "selector", "outbounds": [ "🚀 默认代理", "⚡ 自动选择", "🎯 直接连接", "🚫 禁止连接", "all" ] },
     { "tag": "🧠 Claude", "type": "selector", "outbounds": [ "🚀 默认代理", "⚡ 自动选择", "🎯 直接连接", "🚫 禁止连接", "all" ] },
@@ -61,8 +61,13 @@
   ],
   "inbounds": [
     { "tag": "tun-in", "type": "tun", "address": [ "172.19.0.1/30", "fdfe:dcba:9876::1/126" ], "auto_route": true, "strict_route": true },
-    { "tag": "mixed-in", "type": "mixed", "listen": "127.0.0.1", "listen_port": 7890 }
+    { "tag": "mixed-in", "type": "mixed", "listen": "127.0.0.1", "listen_port": 17890 }
   ],
+  "services": [
+    { "type": "api", "tag": "api-in", "listen": "127.0.0.1", "listen_port": 9090, "secret": "passwd", "dashboard": { "enabled": true, "path": "dashboard", "download_url": "https://github.com/SagerNet/sing-box-dashboard/archive/refs/heads/gh-pages.zip", "http_client": "默认代理下载" } }
+  ],
+  "ntp": { "enabled": true, "server": "time.apple.com" },
+  "certificate": { "store": "chrome" },
   "rules": [
     { "port": 853, "action": "reject" },
     { "type": "logical", "mode": "or", "rules": [ { "domain_suffix": "push.apple.com" }, { "rule_set": "local-domains" }, { "rule_set": "geoip-telegram" } ], "invert": true, "action": "sniff", "sniffer": [ "http", "tls", "quic", "dns" ], "timeout": "100ms" },

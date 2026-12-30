@@ -67,7 +67,10 @@ https://github.com/ikreva/ruleset/releases/download/fakeipfilter/fakeipfilter-no
 
 1. 打开面板的订阅设置。
 2. 把模板完整粘贴到对应的订阅模板输入框：Mihomo 选 Clash 订阅模板（`subClashExt`），sing-box 选 JSON 订阅模板（`subJsonExt`）。
-3. 建议开启“不添加默认分组”。
+3. 建议在 Clash 与 JSON 订阅设置中都开启“不添加默认分组”（Clash 为 `subClashNoDefGrp`，JSON 为 `subJsonNoDefGrp`）：两个模板都自带了默认代理/自动选择分组，不依赖面板注入的 `Proxy`/`Auto`。
+   - Clash 订阅建议同时开启“默认开启 UDP”（`subClashUdp`）：Mihomo 节点默认 `udp: false`，不开会导致游戏/语音等 UDP 流量不通。Clash 的“支持 'all'”开关本模板不需要（分组已用 `include-all: true`）。
+   - JSON 订阅没有对应的 `all`/UDP 开关：`outbound_groups` 里的 `all` 始终会展开为订阅者的全部节点；sing-box 出站协议默认支持 UDP，没有 `udp: true` 这类选项，无需开启。
+   - sing-box 模板同时提供两个面板：官方面板 `sing-box-dashboard`（`services` API，`http://127.0.0.1:9090/dashboard/`）与 `Yacd-meta`（`experimental.clash_api`，`http://127.0.0.1:9095/ui/`），密钥取模板里的 `secret`。
 4. 保存并更新订阅。
 
 ### OpenWrt + Clashoo

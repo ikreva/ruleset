@@ -7,7 +7,7 @@
 #  4. 建议在面板中开启 “不添加默认分组”(No Default Group)，避免多出 Proxy/Auto 两个组。
 #  5. 本模板为桌面/客户端通用值；Clashoo 路由器使用时会覆盖 allow-lan / ipv6 / tun / controller 等，需配合关闭冲突的 DNS 防泄漏与 Sniffer streaming 选项。
 
-mixed-port: 7890
+mixed-port: 17890
 allow-lan: false
 bind-address: "*"
 mode: rule
@@ -92,7 +92,10 @@ dns:
     "+.cn":
       - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"
       - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"
-    "rule-set:cn_domain,local_domains,private_domain,fakeipfilter_cn,fakeipfilter_cn_regex,steamcn_domain,microsoftcn_domain,applecn_domain":
+    "rule-set:local_domains":
+      - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"
+      - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"
+    "rule-set:cn_domain,private_domain,fakeipfilter_cn,fakeipfilter_cn_regex,steamcn_domain,microsoftcn_domain,applecn_domain":
       - "https://dns.alidns.com/dns-query#disable-qtype-64=true&disable-qtype-65=true"
       - "https://doh.pub/dns-query#disable-qtype-64=true&disable-qtype-65=true"
     "rule-set:fakeipfilter_noncn,fakeipfilter_noncn_regex":
